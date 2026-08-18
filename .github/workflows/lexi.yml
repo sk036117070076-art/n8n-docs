@@ -3,16 +3,21 @@ name: Report readability
 # This action only works on pull request events
 on: pull_request
 
+permissions: {}
+
 jobs:
     report-readability:
         name: Report readability
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: write
         steps:
             - name: Checkout repo with history
-              uses: actions/checkout@v4
+              uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
               with:
                   fetch-depth: 0
-            - uses: Rebilly/lexi@v2
+            - uses: Rebilly/lexi@678de704e1ebf1000f033edfece6bc2740ce3e33 # v2
               with:
                   github-token: ${{ secrets.GITHUB_TOKEN }}
                   glob: '**/*.md'
