@@ -1,10 +1,15 @@
 import requests
 import json
+import logging
 import urllib.parse
 from typing import Optional
 import re
 import unicodedata
 import os
+
+log = logging.getLogger(f'mkdocs.plugins.{__name__}')
+
+REQUEST_TIMEOUT = 30
 
 def define_env(env):
 
@@ -32,6 +37,16 @@ def define_env(env):
 
 		return slug
 
+	def fallback_link(title, slug):
+		return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+
+	def get_workflow_key(wf_data, key, source):
+		"""Return wf_data[key], raising a message that names the workflow source."""
+		if not isinstance(wf_data, dict) or key not in wf_data:
+			raise RuntimeError(f'workflowDemo: workflow data from {source} is missing the {key!r} key')
+
+		return wf_data[key]
+
 	@env.macro
 	def templatesWidget(title: str, slug: str, toLoad: int = 3) -> str:
 
@@ -41,16 +56,26 @@ def define_env(env):
 		node_for_template = 'email+imap' if title == 'Email Trigger (IMAP)' else title.replace(' ', '+')
 
 		try:
-			response = requests.get(f'https://api.n8n.io/api/templates/search?rows={toLoad}&search={node_for_template}&page=1&sort=views:desc')
+			response = requests.get(
+				f'https://api.n8n.io/api/templates/search?rows={toLoad}&search={node_for_template}&page=1&sort=views:desc',
+				timeout=REQUEST_TIMEOUT,
+			)
 			response.raise_for_status()
 			data = response.json()
-		except requests.RequestException as e:
-			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+		except (requests.RequestException, ValueError) as e:
+			log.info(f'templatesWidget({title!r}): falling back to a link because the template search failed: {e}')
+			return fallback_link(title, slug)
 
-		workflows = data.get("workflows", [])[:toLoad]
+		workflows = data.get("workflows", []) if isinstance(data, dict) else None
+		if not isinstance(workflows, list):
+			log.info(f'templatesWidget({title!r}): falling back to a link because the template search response has no usable "workflows" list')
+			return fallback_link(title, slug)
+
+		workflows = workflows[:toLoad]
 
 		if len(workflows) < 3:
-			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+			log.info(f'templatesWidget({title!r}): falling back to a link because the template search returned {len(workflows)} workflows, expected at least 3')
+			return fallback_link(title, slug)
 
 		def get_workflow_details(workflow: dict) -> Optional[dict]:
 			try:
@@ -59,11 +84,14 @@ def define_env(env):
 					"user": workflow["user"].get("name", "n8n Community"),
 					"url": f'https://n8n.io/workflows/{workflow["id"]}-{custom_slugify(workflow["name"])}/',
 				}
-			except KeyError:
+			except (KeyError, AttributeError, TypeError, ValueError) as e:
+				workflow_id = workflow.get("id", "<no id>") if isinstance(workflow, dict) else "<not an object>"
+				log.info(f'templatesWidget({title!r}): unusable workflow entry {workflow_id!r}: {e!r}')
 				return None
 
 		workflow_details = [get_workflow_details(workflow) for workflow in workflows]
 		if any(detail is None for detail in workflow_details):
+			log.info(f'templatesWidget({title!r}): falling back to a link because the template search returned unusable workflow entries')
 			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse all {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
 
 		template_html = ''.join(
@@ -92,28 +120,40 @@ def define_env(env):
 		parsed_workflow_url = urllib.parse.urlparse(workflow_json)
 
 		if parsed_workflow_url.scheme in ["https", "http"]:
-			r = requests.get(url = workflow_json)
-			wf_data = r.json()
-			template_url = f'https://n8n.io/workflows/{wf_data["id"]}-{custom_slugify(wf_data["name"])}/'
+			try:
+				response = requests.get(url=workflow_json, timeout=REQUEST_TIMEOUT)
+				response.raise_for_status()
+				wf_data = response.json()
+			except (requests.RequestException, ValueError) as e:
+				raise RuntimeError(f'workflowDemo: failed to fetch workflow from {workflow_json}: {e}') from e
+
+			template_url = f'https://n8n.io/workflows/{get_workflow_key(wf_data, "id", workflow_json)}-{custom_slugify(get_workflow_key(wf_data, "name", workflow_json))}/'
+			workflow = get_workflow_key(wf_data, 'workflow', workflow_json)
 			workflow_json = {
-				"nodes": wf_data['workflow']['nodes'],
-				"connections": wf_data['workflow']['connections']
+				"nodes": get_workflow_key(workflow, 'nodes', workflow_json),
+				"connections": get_workflow_key(workflow, 'connections', workflow_json)
 			}
 			workflow_message = "View template details"
 		elif parsed_workflow_url.scheme == "file":
 			BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 			request_path = parsed_workflow_url.path
 			file_path = f'{BASE_DIR}/docs/_workflows{request_path}'
-			with open(file_path, 'r') as file:
-				wf_data = json.load(file)
+			try:
+				with open(file_path, 'r') as file:
+					wf_data = json.load(file)
+			except OSError as e:
+				raise RuntimeError(f'workflowDemo: failed to read workflow file {file_path}: {e}') from e
+			except json.JSONDecodeError as e:
+				raise RuntimeError(f'workflowDemo: workflow file {file_path} is not valid JSON: {e}') from e
+
 			template_url = f'/_workflows{request_path}'
 			workflow_json = {
-				"nodes": wf_data['nodes'],
-				"connections": wf_data['connections']
+				"nodes": get_workflow_key(wf_data, 'nodes', file_path),
+				"connections": get_workflow_key(wf_data, 'connections', file_path)
 			}
 			workflow_message = "View workflow file"
 		else:
-			raise ValueError("Workflow JSON must include a URL scheme")
+			raise ValueError(f'workflowDemo: workflow JSON must include a URL scheme, got {workflow_json!r}')
 
 		encoded_workflow_json = urllib.parse.quote(json.dumps(workflow_json))
 		return f"<div class='n8n-workflow-preview'><n8n-demo hidecanvaserrors='true' clicktointeract='true' frame='false' collapseformobile='false' workflow='{encoded_workflow_json}'></n8n-demo><a href='{template_url}' target='_blank'>{workflow_message}</a></div>"
