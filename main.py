@@ -41,7 +41,7 @@ def define_env(env):
 		node_for_template = 'email+imap' if title == 'Email Trigger (IMAP)' else title.replace(' ', '+')
 
 		try:
-			response = requests.get(f'https://api.n8n.io/api/templates/search?rows={toLoad}&search={node_for_template}&page=1&sort=views:desc')
+			response = requests.get(f'https://api.n8n.io/api/templates/search?rows={toLoad}&search={node_for_template}&page=1&sort=views:desc', timeout=30)
 			response.raise_for_status()
 			data = response.json()
 		except requests.RequestException as e:
@@ -91,8 +91,8 @@ def define_env(env):
 
 		parsed_workflow_url = urllib.parse.urlparse(workflow_json)
 
-		if parsed_workflow_url.scheme in ["https", "http"]:
-			r = requests.get(url = workflow_json)
+		if parsed_workflow_url.scheme == "https":
+			r = requests.get(url = workflow_json, timeout=30)
 			wf_data = r.json()
 			template_url = f'https://n8n.io/workflows/{wf_data["id"]}-{custom_slugify(wf_data["name"])}/'
 			workflow_json = {
@@ -102,8 +102,11 @@ def define_env(env):
 			workflow_message = "View template details"
 		elif parsed_workflow_url.scheme == "file":
 			BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+			WORKFLOWS_DIR = os.path.join(BASE_DIR, 'docs', '_workflows')
 			request_path = parsed_workflow_url.path
-			file_path = f'{BASE_DIR}/docs/_workflows{request_path}'
+			file_path = os.path.realpath(f'{WORKFLOWS_DIR}{request_path}')
+			if os.path.commonpath([file_path, os.path.realpath(WORKFLOWS_DIR)]) != os.path.realpath(WORKFLOWS_DIR):
+				raise ValueError("Workflow file must be inside docs/_workflows")
 			with open(file_path, 'r') as file:
 				wf_data = json.load(file)
 			template_url = f'/_workflows{request_path}'
@@ -113,7 +116,7 @@ def define_env(env):
 			}
 			workflow_message = "View workflow file"
 		else:
-			raise ValueError("Workflow JSON must include a URL scheme")
+			raise ValueError("Workflow JSON must use an https:// or file:// URL scheme")
 
 		encoded_workflow_json = urllib.parse.quote(json.dumps(workflow_json))
 		return f"<div class='n8n-workflow-preview'><n8n-demo hidecanvaserrors='true' clicktointeract='true' frame='false' collapseformobile='false' workflow='{encoded_workflow_json}'></n8n-demo><a href='{template_url}' target='_blank'>{workflow_message}</a></div>"
