@@ -1,0 +1,21 @@
+name: Run Python tests
+on:
+  pull_request:
+    paths:
+      - 'main.py'
+      - '_doctools/**'
+      - 'tests/**'
+      - 'requirements*.txt'
+      - '.github/workflows/tests.yml'
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov=main --cov=_doctools --cov-report=term-missing

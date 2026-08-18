@@ -13,6 +13,10 @@ venv
 env
 site
 __pycache__/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
 
 ## Ignore pyenv configuration
 .python-version
