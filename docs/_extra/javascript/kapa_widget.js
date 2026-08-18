@@ -21,19 +21,25 @@ document.addEventListener("DOMContentLoaded", function () {
   document.head.appendChild(script);
 });
 
-// Add tracking in Plausible 
+// Add tracking in Plausible
+// https://docs.kapa.ai/integrations/website-widget/javascript-api/events
+
+// Send a Kapa event to Plausible, along with the properties shared by all Kapa events
+function trackKapaEvent(plausibleEvent, { threadId, question, answer }, extraProps = {}) {
+  plausible(plausibleEvent, {props: Object.assign({
+    page: window.location.href,
+    kapaThreadId: threadId,
+    question: question,
+    answer: answer
+  }, extraProps)})
+}
+
 // https://docs.kapa.ai/integrations/website-widget/javascript-api/events#onaskaianswercompleted
 
 Kapa(
   "onAskAIAnswerCompleted",
-  ({ threadId, questionAnswerId, question, answer, conversation }) => {
-    let currentPage = window.location.href;
-    plausible("Kapa Question", {props: {
-      page: currentPage,
-      kapaThreadId: threadId,
-      question: question,
-      answer: answer
-    }})
+  (event) => {
+    trackKapaEvent("Kapa Question", event)
   },
 );
 
@@ -41,15 +47,8 @@ Kapa(
 
 Kapa(
   "onAskAILinkClick",
-  ({ href, threadId, questionAnswerId, question, answer }) => {
-    let currentPage = window.location.href;
-    plausible("Kapa Link In Answer Clicked", {props: {
-      page: currentPage,
-      link: href,
-      kapaThreadId: threadId,
-      question: question,
-      answer: answer
-    }})
+  (event) => {
+    trackKapaEvent("Kapa Link In Answer Clicked", event, { link: event.href })
   },
 );
 
@@ -57,14 +56,7 @@ Kapa(
 
 Kapa(
   "onAskAISourceClick",
-  ({ source, threadId, questionAnswerId, question, answer }) => {
-    let currentPage = window.location.href;
-    plausible("Kapa Link In Listed Sources Clicked", {props: {
-      page: currentPage,
-      source: source.url,
-      kapaThreadId: threadId,
-      question: question,
-      answer: answer
-    }})
+  (event) => {
+    trackKapaEvent("Kapa Link In Listed Sources Clicked", event, { source: event.source.url })
   },
 );
