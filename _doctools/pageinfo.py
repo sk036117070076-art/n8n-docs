@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import sys
 import yaml
 import argparse
 import re
@@ -7,6 +8,10 @@ import glob
 import csv
 
 OUTPUT_CSV = "pageinfo.csv"
+
+def warn(message):
+    """Prints a warning to stderr."""
+    print(f"Warning: {message}", file=sys.stderr)
 
 def extract_frontmatter_and_content(filepath):
     """Extracts frontmatter and main content from a Markdown file."""
@@ -19,8 +24,9 @@ def extract_frontmatter_and_content(filepath):
     if match:
         try:
             frontmatter = yaml.safe_load(match.group(1))  # Parse YAML
-        except yaml.YAMLError:
-            frontmatter = None  # Invalid YAML
+        except yaml.YAMLError as e:
+            warn(f"{filepath}: frontmatter isn't valid YAML, treating the page as having no frontmatter: {e}")
+            frontmatter = None
         main_content = match.group(2).strip()
     else:
         frontmatter = None
@@ -55,11 +61,24 @@ def save_to_csv(data, filename=OUTPUT_CSV):
 
 def main(directory,print_output):
     """Finds Markdown files, extracts 'contentType' and word count, then prints and saves results."""
+    if not os.path.isdir(directory):
+        sys.exit(f"Error: directory not found: {directory}")
+
     md_files = find_markdown_files(directory)
+    if not md_files:
+        sys.exit(f"Error: no markdown files found in {directory}")
+
     extracted_data = []
+    failed_files = []
 
     for file in md_files:
-        frontmatter, main_content = extract_frontmatter_and_content(file)
+        try:
+            frontmatter, main_content = extract_frontmatter_and_content(file)
+        except (OSError, UnicodeDecodeError) as e:
+            warn(f"{file}: skipping unreadable file: {e}")
+            failed_files.append(file)
+            continue
+
         word_count = count_words(main_content)
 
         if frontmatter and "contentType" in frontmatter:
@@ -83,6 +102,12 @@ def main(directory,print_output):
     if extracted_data:
         save_to_csv(extracted_data)
         print(f"Results saved to {OUTPUT_CSV}")
+
+    if failed_files:
+        sys.exit(f"Error: failed to process {len(failed_files)} of {len(md_files)} files")
+
+    if not extracted_data:
+        sys.exit(f"Error: no data extracted from {len(md_files)} markdown files")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract contentType and word count from Markdown files.")
