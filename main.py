@@ -6,6 +6,26 @@ import re
 import unicodedata
 import os
 
+TEMPLATES_SEARCH_URL = 'https://n8n.io/workflows/'
+INTEGRATIONS_URL = 'https://n8n.io/integrations'
+
+def external_link(url: str, text: str) -> str:
+	return f'<a href="{url}" target="_blank">{text}</a>'
+
+def templates_more_links(title: str, slug: str, browse_all: bool = False) -> str:
+	"""Return the links pointing to the full template lists for a node."""
+	browse_text = f'Browse all {title} integration templates' if browse_all else f'Browse {title} integration templates'
+	browse_link = external_link(f'{INTEGRATIONS_URL}/{slug}/', browse_text)
+	search_link = external_link(TEMPLATES_SEARCH_URL, 'search all templates')
+	return f'<span class="n8n-templates-widget-more">{browse_link}, or {search_link}</span>'
+
+def workflow_preview_data(workflow: dict) -> dict:
+	"""Return the subset of a workflow the n8n-demo component needs."""
+	return {
+		"nodes": workflow['nodes'],
+		"connections": workflow['connections']
+	}
+
 def define_env(env):
 
 	no_template = os.environ.get('NO_TEMPLATE', False)
@@ -32,6 +52,10 @@ def define_env(env):
 
 		return slug
 
+	def template_url(workflow: dict) -> str:
+		"""Return the n8n.io URL for a template, built from its ID and name."""
+		return f'{TEMPLATES_SEARCH_URL}{workflow["id"]}-{custom_slugify(workflow["name"])}/'
+
 	@env.macro
 	def templatesWidget(title: str, slug: str, toLoad: int = 3) -> str:
 
@@ -45,26 +69,26 @@ def define_env(env):
 			response.raise_for_status()
 			data = response.json()
 		except requests.RequestException as e:
-			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+			return templates_more_links(title, slug)
 
 		workflows = data.get("workflows", [])[:toLoad]
 
 		if len(workflows) < 3:
-			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+			return templates_more_links(title, slug)
 
 		def get_workflow_details(workflow: dict) -> Optional[dict]:
 			try:
 				return {
 					"title": workflow["name"],
 					"user": workflow["user"].get("name", "n8n Community"),
-					"url": f'https://n8n.io/workflows/{workflow["id"]}-{custom_slugify(workflow["name"])}/',
+					"url": template_url(workflow),
 				}
 			except KeyError:
 				return None
 
 		workflow_details = [get_workflow_details(workflow) for workflow in workflows]
 		if any(detail is None for detail in workflow_details):
-			return f'<span class="n8n-templates-widget-more"><a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse all {title} integration templates</a>, or <a href="https://n8n.io/workflows/" target="_blank">search all templates</a></span>'
+			return templates_more_links(title, slug, browse_all=True)
 
 		template_html = ''.join(
 			f'<div class="n8n-templates-widget-template">'
@@ -78,10 +102,8 @@ def define_env(env):
 		return (
 			f'<div class="n8n-templates-widget">'
 			f'{template_html}'
-			f'<span class="n8n-templates-widget-more">'
-			f'<a href="https://n8n.io/integrations/{slug}/" target="_blank">Browse {title} integration templates</a>, or '
-			f'<a href="https://n8n.io/workflows/" target="_blank">search all templates</a>'
-			f'</span></div>'
+			f'{templates_more_links(title, slug)}'
+			f'</div>'
 		)
 
 	@env.macro
@@ -94,11 +116,8 @@ def define_env(env):
 		if parsed_workflow_url.scheme in ["https", "http"]:
 			r = requests.get(url = workflow_json)
 			wf_data = r.json()
-			template_url = f'https://n8n.io/workflows/{wf_data["id"]}-{custom_slugify(wf_data["name"])}/'
-			workflow_json = {
-				"nodes": wf_data['workflow']['nodes'],
-				"connections": wf_data['workflow']['connections']
-			}
+			preview_url = template_url(wf_data)
+			workflow_json = workflow_preview_data(wf_data['workflow'])
 			workflow_message = "View template details"
 		elif parsed_workflow_url.scheme == "file":
 			BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -106,14 +125,11 @@ def define_env(env):
 			file_path = f'{BASE_DIR}/docs/_workflows{request_path}'
 			with open(file_path, 'r') as file:
 				wf_data = json.load(file)
-			template_url = f'/_workflows{request_path}'
-			workflow_json = {
-				"nodes": wf_data['nodes'],
-				"connections": wf_data['connections']
-			}
+			preview_url = f'/_workflows{request_path}'
+			workflow_json = workflow_preview_data(wf_data)
 			workflow_message = "View workflow file"
 		else:
 			raise ValueError("Workflow JSON must include a URL scheme")
 
 		encoded_workflow_json = urllib.parse.quote(json.dumps(workflow_json))
-		return f"<div class='n8n-workflow-preview'><n8n-demo hidecanvaserrors='true' clicktointeract='true' frame='false' collapseformobile='false' workflow='{encoded_workflow_json}'></n8n-demo><a href='{template_url}' target='_blank'>{workflow_message}</a></div>"
+		return f"<div class='n8n-workflow-preview'><n8n-demo hidecanvaserrors='true' clicktointeract='true' frame='false' collapseformobile='false' workflow='{encoded_workflow_json}'></n8n-demo><a href='{preview_url}' target='_blank'>{workflow_message}</a></div>"

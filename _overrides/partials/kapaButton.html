@@ -10,19 +10,9 @@
 {% if kapaButton %}
 {% if inContent %}
 <div class="n8n-wrap-kapa">
-  <button
-    class="n8n-kapa-button plausible-event-name=Kapa+Button+Page+Bottom"
-    onclick="window.Kapa.open({ 
-    mode: 'ai'
-    })" 
-    type="button"
->
-    <span class="md-search__icon md-icon">{% set icon = "material/creation" %}{% include ".icons/" ~ icon ~ ".svg" %}</span><span class="n8n-search-text">Chat with the docs</span>
-</button>
-</div>
-{% else %}
+{% endif %}
 <button
-    class="n8n-kapa-button plausible-event-name=Kapa+Button+Top"
+    class="n8n-kapa-button plausible-event-name=Kapa+Button+{% if inContent %}Page+Bottom{% else %}Top{% endif %}"
     onclick="window.Kapa.open({ 
     mode: 'ai'
     })" 
@@ -30,5 +20,7 @@
 >
     <span class="md-search__icon md-icon">{% set icon = "material/creation" %}{% include ".icons/" ~ icon ~ ".svg" %}</span><span class="n8n-search-text">Chat with the docs</span>
 </button>
+{% if inContent %}
+</div>
 {% endif %}
 {% endif %}

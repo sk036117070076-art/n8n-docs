@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-import os
 import yaml
 import argparse
 import re
-import glob
 import csv
+
+from mdfiles import find_markdown_files
 
 OUTPUT_CSV = "pageinfo.csv"
 
@@ -33,10 +33,6 @@ def count_words(text):
     # yes, this is fairly simplistic, but a general idea is fine for most uses 
     return len(text.split())
 
-def find_markdown_files(directory):
-    """Recursively finds all markdown files in the given directory."""
-    return glob.glob(os.path.join(directory, "**", "*.md"), recursive=True)
-
 def save_to_csv(data, filename=OUTPUT_CSV):
     """Saves extracted data to a CSV file with dynamic contentType columns."""
     max_types = max((len(row[1]) if isinstance(row[1], list) else 1) for row in data)
@@ -58,7 +54,8 @@ def main(directory,print_output):
     md_files = find_markdown_files(directory)
     extracted_data = []
 
-    for file in md_files:
+    for path in md_files:
+        file = str(path)
         frontmatter, main_content = extract_frontmatter_and_content(file)
         word_count = count_words(main_content)
 

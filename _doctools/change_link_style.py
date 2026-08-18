@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-from pathlib import Path
 import argparse
 import re
 
-def find_markdown_files(directory):
-	"""Return a list of path objects for all markdown files in the given directory."""
-	return list(Path(directory).rglob("*.[mM][dD]"))
+from mdfiles import find_markdown_files
 
 def map_urls_to_files(path_list, root_dir):
 	"""Return a dictionary mapping URL link targets to file targets."""
